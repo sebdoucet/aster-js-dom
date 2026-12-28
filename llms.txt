@@ -1,0 +1,52 @@
+# @aster-js/dom
+
+> Lightweight DOM utility library for the Aster.js ecosystem providing `IDisposable`-based event listeners, `DisposableHost`-backed `EventBag` collections, burst-buffered `AsyncIterableIterator` event streams, and viewport/bounds geometry helpers.
+
+## Core Mental Model
+
+- **Single Namespace Export**: `@aster-js/dom` exposes only the package root (`.`) with a single namespace export: `import { dom } from "@aster-js/dom"`. There are no subpath exports and no top-level named exports outside `dom`.
+- **Disposable Listeners (`dom.on`)**: `dom.on(target, type, callback, options?)` calls `addEventListener` immediately and returns an idempotent `IDisposable` whose `[Symbol.dispose]()` calls `removeEventListener` with the same `options`.
+- **Managed Listener Bags (`dom.EventBag`)**: `new dom.EventBag(target)` extends `DisposableHost` from `@aster-js/core` to group listeners for one `EventTarget` with chainable `.add(...)`, `.size`, non-disposing `.clear()`, and deterministic teardown via `[Symbol.dispose]()`.
+- **Async Event Streams (`dom.each`)**: `dom.each<T>(target, type, options?)` is an `async function*` using `Deferred<T>` from `@aster-js/async` plus an internal FIFO buffer so rapid synchronous bursts are never dropped; exiting `for await` removes the listener via `try / finally`.
+- **Viewport & Bounds Geometry (`dom.isVisible`, `dom.inBounds`)**: Both operate in layout viewport coordinates (`getBoundingClientRect()`, `document.documentElement.clientWidth/clientHeight`). `dom.isVisible` tests full containment within the viewport (not CSS visibility); `dom.inBounds` tests inclusive containment of `(x, y)` (matching `clientX`/`clientY`).
+
+## Quick Start
+
+```ts
+import { DisposableHost } from "@aster-js/core";
+import { dom } from "@aster-js/dom";
+
+class InteractiveWidget extends DisposableHost {
+    constructor(private readonly _el: HTMLElement) {
+        super();
+
+        const events = new dom.EventBag(_el)
+            .add<PointerEvent>("pointermove", evt => {
+                const inside = dom.inBounds(this._el, evt.clientX, evt.clientY);
+                if (inside && dom.isVisible(this._el)) {
+                    this._el.dataset.active = "true";
+                }
+            });
+
+        this.registerForDispose(events);
+    }
+
+    async nextClicks(count: number): Promise<MouseEvent[]> {
+        const clicks: MouseEvent[] = [];
+        for await (const evt of dom.each<MouseEvent>(this._el, "click")) {
+            clicks.push(evt);
+            if (clicks.length >= count) break;
+        }
+        return clicks;
+    }
+}
+```
+
+## AI & Master Reference
+
+- [AGENTS.md](./AGENTS.md): Complete, self-contained AI coding-agent reference covering the exact export surface, every TypeScript signature, `dom.on`/`dom.each`/`dom.EventBag` lifecycle and buffering invariants, `dom.isVisible`/`dom.inBounds` geometry edge cases, and common pitfalls.
+
+## Documentation Guides
+
+- [DOM Events & EventBag](./doc/events.md): Deep dive into `dom.on`, `dom.EventBag`, and `dom.each`, including `using` / `DisposableHost` teardown, burst buffering mechanics, and async event caveats.
+- [Viewport Visibility & Bounds](./doc/position.md): Deep dive into `dom.isVisible` and `dom.inBounds`, viewport coordinate systems, `DOMRect` reuse, CSS visibility nuances, and `SVGElement` handling.
